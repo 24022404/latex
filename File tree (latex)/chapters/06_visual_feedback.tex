@@ -1,0 +1,132 @@
+\chapter{Visual Feedback System}
+\label{ch:visual_feedback}
+
+\section{Introduction}
+In the context of a Brain-Computer Interface (BCI) for stroke rehabilitation, the Visual Feedback module operates as the critical interface closing the neurofeedback loop. It serves as the sole medium through which the user perceives the efficacy of their mental modulation. 
+
+While traditional protocols, such as the standard Graz BCI paradigm, utilize abstract symbology (e.g., simple arrows or expanding bars), these methods often fail to sustain long-term user engagement due to a lack of ecological validity. To mitigate the effects of "BCI illiteracy" and cognitive fatigue, our research proposes a \textbf{Gamified Bio-feedback Architecture}. We developed "Brain Racing," a 2D vertical scrolling environment where the control inputs and game dynamics are derived directly from the user's Motor Imagery (MI) EEG signals in real-time.
+
+\section{System Architecture and Implementation}
+
+\subsection{Development Framework}
+The visual feedback system is engineered using Python, leveraging the Pygame library for high-performance graphical rendering. The architecture is designed to ensure low-latency synchronization between the signal processing pipeline and the visual display. The choice of this technology stack is predicated on the following technical requirements:
+\begin{itemize}
+    \item \textbf{Real-time Rendering:} Pygame utilizes Simple DirectMedia Layer (SDL) wrappers, allowing for frame updates with negligible overhead, ensuring the visual feedback occurs within 200ms of the motor intention—a critical threshold for effective Hebbian learning.
+    \item \textbf{Modularity:} The system is decoupled from the acquisition module, allowing it to function as an independent receiver of classification commands via TCP/IP sockets or Lab Streaming Layer (LSL).
+    \item \textbf{Resource Efficiency:} The lightweight nature of the 2D engine ensures it can run smoothly on standard clinical hardware without necessitating high-end GPUs.
+\end{itemize}
+
+\subsection{Graphical User Interface (GUI) Design}
+The GUI is designed to minimize extraneous cognitive load while maximizing the "Sense of Agency." The interface provides immediate and intuitive feedback through two primary visualization modes.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{assets/screenshot_1.png} 
+    \caption{\textbf{Main Interface Overview.} The user controls the motorcycle avatar (center) to navigate through traffic. The Neuro-HUD at the top displays real-time metrics: Score, Brain Focus (Confidence), and Detected Intent.}
+    \label{fig:main_interface}
+\end{figure}
+
+As shown in Figure \ref{fig:main_interface}, the layout is divided into distinct functional zones to aid patient orientation. To further illustrate the system's adaptive nature, Figure \ref{fig:feedback_states} demonstrates the visual changes corresponding to different levels of neural engagement.
+
+\begin{figure}[H]
+    \centering
+    % -- ẢNH TRÁI --
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{assets/screenshot_2.png}
+        \caption{High Confidence State ($P > 0.8$)}
+        \label{fig:high_conf}
+    \end{minipage}
+    \hfill % Đẩy 2 ảnh ra 2 bên
+    % -- ẢNH PHẢI --
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{assets/screenshot_3.png}
+        \caption{Low Confidence ($P < 0.5$)}
+        \label{fig:low_conf}
+    \end{minipage}
+    
+    \caption{Adaptive Visual Feedback Demonstration}
+    \label{fig:feedback_states}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{The Avatar (Player's Vehicle):} Represents the user's motor intent. Lateral movements (Left/Right) are directly mapped to the classification of Left/Right Hand Motor Imagery.
+    \item \textbf{Dynamic Obstacles:} Randomly instantiated vehicles moving in opposition. This element introduces a "Vigilance Task," forcing the patient to maintain sustained attention.
+    \item \textbf{Neuro-HUD (Heads-Up Display):} 
+    \begin{itemize}
+        \item \textit{Brain Focus Bar:} Visualizes the posterior probability $P(y|X)$. A full green bar reinforces positive behavior (Reward), while a depleted red bar signals the need for attention (Correction).
+        \item \textit{Intent Indicator:} Displays the system's interpretation of the current command (LEFT/RIGHT/CENTER).
+    \end{itemize}
+\end{enumerate}
+
+\section{Control Algorithm and Signal Processing}
+
+\subsection{Probabilistic Control Logic}
+To prevent jittery movements caused by the inherent non-stationarity of EEG signals, the control mechanism employs a \textbf{Threshold-based Probabilistic Logic}. 
+
+Let $y_{t}$ be the predicted class at time $t$, and $p_{t}$ be the associated probability score. The velocity vector $v_{t}$ of the avatar is determined by:
+
+\begin{equation}
+    v_{t} = 
+    \begin{cases} 
+        -V_{max} & \text{if } y_{t} = \text{Left} \land p_{t} > \theta \\
+        +V_{max} & \text{if } y_{t} = \text{Right} \land p_{t} > \theta \\
+        0 & \text{otherwise}
+    \end{cases}
+\end{equation}
+
+Where $V_{max}$ is the maximum pixel velocity, and $\theta$ is the confidence threshold (experimentally set to $0.6$). This ensures that only high-quality brain patterns result in game actions, reinforcing correct neural activation.
+
+\subsection{Algorithm Implementation}
+The core logic for the state update loop is presented in Listing \ref{lst:game_code}. The function incorporates a stabilizing mechanism to handle the No-Control (Rest) state efficiently.
+
+\begin{lstlisting}[language=Python, caption={Core algorithm for updating game state based on BCI prediction}, label={lst:game_code}]
+def update_game_dynamics(prediction_label, probability):
+    """
+    Updates the player's avatar position based on the neural
+    classifier's output.
+    """
+    # System Constants
+    BASE_SPEED = 5
+    CONFIDENCE_THRESHOLD = 0.60
+    
+    # 1. Visual Feedback: Update the Confidence Bar
+    ui_manager.render_probability_bar(probability)
+    
+    # 2. Movement Logic with Thresholding
+    if probability > CONFIDENCE_THRESHOLD:
+        if prediction_label == 1:       # Class: Left Hand MI
+            player_car.move_lateral(-BASE_SPEED)
+            ui_manager.set_status("INTENT: LEFT") 
+        elif prediction_label == 2:     # Class: Right Hand MI
+            player_car.move_lateral(BASE_SPEED)
+            ui_manager.set_status("INTENT: RIGHT")
+        else:                           
+            player_car.apply_friction() # Class: Rest
+    else:
+        ui_manager.set_status("WEAK SIGNAL - FOCUS HARDER")
+
+    # 3. Dynamic Difficulty Adjustment (DDA)
+    # Increase game speed if user performs consistently well
+    if probability > 0.8:
+        game_engine.increase_speed()
+    elif probability < 0.4:
+        game_engine.decrease_speed()
+\end{lstlisting}
+
+\section{Discussion: Clinical Implications}
+The transition from abstract to gamified feedback serves pivotal clinical functions:
+
+\subsection{Operant Conditioning and Reward}
+By integrating a scoring system and collision avoidance mechanism, the system leverages the brain's dopaminergic reward pathways. When a patient successfully imagines a movement and avoids an obstacle, the positive visual reinforcement strengthens the synaptic efficacy of the neural pathways involved in that specific motor imagery task.
+
+\subsection{Adaptive Difficulty and Flow State}
+A key innovation in our proposed system is the \textbf{Dynamic Difficulty Adjustment (DDA)}. The game environment is not static; it adapts to the user's performance in real-time.
+\begin{itemize}
+    \item If the system detects sustained high-confidence signals ($P > 0.8$), the game speed increases, providing a greater challenge to prevent boredom.
+    \item Conversely, if mental fatigue is detected ($P < 0.4$), the game slows down to reduce frustration.
+\end{itemize}
+This mechanism aims to maintain the patient in a "Flow State"—the optimal zone for learning and neuroplasticity, where the challenge level perfectly matches the user's current cognitive capacity.
+
+\end{chapter}

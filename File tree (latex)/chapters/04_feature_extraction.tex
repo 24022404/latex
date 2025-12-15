@@ -1,0 +1,60 @@
+\chapter{Feature Extraction}
+\label{ch:feature}
+
+\section{Tổng quan về Trích xuất đặc trưng trong BCI}
+Tín hiệu điện não đồ (EEG) thô thu được từ quá trình ghi nhận thường có số chiều rất lớn và chứa nhiều nhiễu. Cụ thể trong dự án này, mỗi mẫu dữ liệu (trial) có kích thước $22 \text{ kênh} \times 501 \text{ điểm thời gian}$. Việc đưa trực tiếp dữ liệu thô này vào các mô hình phân loại là không khả thi do hiện tượng "nguyền rủa của số chiều" (curse of dimensionality) và tính bất định (non-stationary) của tín hiệu não.
+
+Do đó, mục tiêu của bước trích xuất đặc trưng (Feature Extraction) là biến đổi tín hiệu thô sang một không gian mới có số chiều thấp hơn, nhưng vẫn giữ lại được những thông tin quan trọng nhất giúp phân biệt các ý định vận động (Motor Imagery tasks). Dựa trên đặc điểm sinh lý học thần kinh của hiện tượng ERD/ERS (sự đồng bộ/mất đồng bộ liên quan đến sự kiện) xảy ra tại vỏ não vận động, nhóm nghiên cứu lựa chọn phương pháp **Common Spatial Patterns (CSP)**.
+
+\section{Phương pháp Common Spatial Patterns (CSP)}
+
+\subsection{Cơ sở lý thuyết}
+Common Spatial Patterns (CSP) là thuật toán lọc không gian (spatial filtering) được coi là chuẩn vàng (gold standard) trong các bài toán BCI dựa trên Motor Imagery. Nguyên lý cốt lõi của CSP là tìm kiếm các bộ lọc không gian (spatial filters) sao cho phương sai của tín hiệu sau khi lọc là cực đại đối với lớp này (ví dụ: Tưởng tượng tay trái) và cực tiểu đối với lớp kia (ví dụ: Tưởng tượng tay phải).
+
+Giả sử $X \in \mathbb{R}^{N \times T}$ là ma trận tín hiệu EEG của một trial, với $N$ là số kênh và $T$ là số điểm thời gian.
+Ma trận hiệp phương sai chuẩn hóa (Normalized Spatial Covariance Matrix) của tín hiệu được tính như sau:
+\begin{equation}
+    R = \frac{X X^T}{\text{trace}(X X^T)}
+\end{equation}
+
+Gọi $\bar{R}_1$ và $\bar{R}_2$ lần lượt là ma trận hiệp phương sai trung bình của hai lớp vận động (Class 1 và Class 2). Ma trận hiệp phương sai tổng hợp được tính là: $R_c = \bar{R}_1 + \bar{R}_2$.
+
+Thuật toán CSP giải bài toán trị riêng tổng quát (Generalized Eigenvalue Problem):
+\begin{equation}
+    R_1 w = \lambda R_2 w
+\end{equation}
+Trong đó $w$ là vector riêng (eigenvector) đại diện cho bộ lọc không gian, và $\lambda$ là trị riêng (eigenvalue).
+
+\subsection{Lựa chọn đặc trưng}
+Các vector riêng tương ứng với trị riêng lớn nhất sẽ tối đa hóa phương sai của lớp 1, trong khi các vector tương ứng với trị riêng nhỏ nhất sẽ tối đa hóa phương sai của lớp 2.
+
+Do đó, để trích xuất đặc trưng, chúng ta chọn $m$ cặp bộ lọc không gian tương ứng với $m$ trị riêng lớn nhất và $m$ trị riêng nhỏ nhất. Tín hiệu sau khi lọc được chiếu qua ma trận chiếu $W \in \mathbb{R}^{2m \times N}$:
+\begin{equation}
+    Z = W X
+\end{equation}
+
+Đặc trưng cuối cùng ($f_p$) đưa vào bộ phân loại là logarit của phương sai tín hiệu đã lọc:
+\begin{equation}
+    f_p = \log(\text{var}(Z_p))
+\end{equation}
+Việc sử dụng hàm logarit giúp chuẩn hóa phân phối của đặc trưng về dạng gần chuẩn (Gaussian), giúp các bộ phân loại tuyến tính hoạt động hiệu quả hơn.
+
+\section{Quy trình thực hiện và Cấu hình hệ thống}
+
+\subsection{Cấu hình tham số}
+Trong khuôn khổ dự án này, nhóm sử dụng thư viện \texttt{MNE-Python} để triển khai thuật toán CSP. Các tham số cụ thể được thiết lập như sau:
+
+\begin{itemize}
+    \item \textbf{Input Shape:} $(144, 22, 501)$ - Tương ứng với 144 trials, 22 kênh EEG, và 501 điểm mẫu (2 giây).
+    \item \textbf{Số lượng thành phần (Components):} Nhóm lựa chọn $n\_components = 6$. Điều này có nghĩa là chúng tôi lấy 3 bộ lọc không gian đầu tiên (tối ưu cho lớp 1) và 3 bộ lọc không gian cuối cùng (tối ưu cho lớp 2).
+    \item \textbf{Biến đổi Log:} Kích hoạt (\texttt{log=True}) để tính log-variance.
+\end{itemize}
+
+\subsection{Lý do chọn 6 đặc trưng}
+Việc chọn $n\_components = 6$ là sự cân bằng giữa việc bảo toàn thông tin và loại bỏ nhiễu:
+\begin{enumerate}
+    \item Các thành phần đầu và cuối chứa thông tin phân biệt (discriminative information) mạnh nhất.
+    \item Việc chọn 6 đặc trưng giúp mô hình nắm bắt được thêm các biến thể phụ của tín hiệu não, giảm thiểu rủi ro mất mát thông tin (underfitting) mà không làm tăng quá nhiều độ phức tạp tính toán gây ra overfitting.
+    
+\end{enumerate}
+Dữ liệu đặc trưng sau trích xuất được lưu trữ dưới dạng định dạng \texttt{.npz} và chuyển giao cho module Phân loại (Classification). Đồng thời, các mô hình CSP đã huấn luyện (chứa ma trận trọng số $W$) được lưu trữ riêng biệt dưới dạng \texttt{.pkl} để phục vụ cho quá trình kiểm thử thời gian thực (Real-time Demo) sau này.
